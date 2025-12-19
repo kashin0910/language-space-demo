@@ -95,6 +95,7 @@
   const speedSel = document.getElementById("speed");
   const levelSel = document.getElementById("level");
 
+  let envBias = "neutral"; // neutral | food | drink | feeling
   let showJa = true;
   let audioEnabled = false;
   let paused = false;
@@ -102,18 +103,31 @@
   // ====== “环境输入”的三档：只变结构/词汇，不变生活性 ======
   const scripts = {
     L1: [
-      { s:"A", vi:"Hôm nay tôi ăn táo.",        ja:"今日はリンゴを食べた。" },
-      { s:"B", vi:"Hôm nay tôi ăn cơm.",        ja:"今日はご飯を食べた。" },
-      { s:"A", vi:"Hôm nay tôi ăn bánh.",       ja:"今日はパン（ケーキ）を食べた。" },
-      { s:"B", vi:"Hôm nay tôi uống nước.",     ja:"今日は水を飲んだ。" },
-      { s:"A", vi:"Hôm nay tôi uống trà.",      ja:"今日はお茶を飲んだ。" },
-      { s:"B", vi:"Hôm nay tôi uống cà phê.",   ja:"今日はコーヒーを飲んだ。" },
-      { s:"A", vi:"Tôi thích táo.",             ja:"私はリンゴが好き。" },
-      { s:"B", vi:"Tôi thích trà.",             ja:"私はお茶が好き。" },
-      { s:"A", vi:"Hôm nay tôi vui.",           ja:"今日はうれしい。" },
-      { s:"B", vi:"Hôm nay tôi mệt.",           ja:"今日は疲れた。" },
-      { s:"A", vi:"Hôm nay tôi ổn.",            ja:"今日はまあまあ。" }
-    ],
+ {
+  s: "A",
+  type: "food",
+  template: "Hôm nay tôi ăn {{food}}.",
+  jaTemplate: "今日は{{foodJa}}を食べた。",
+  food: ["táo", "cơm", "bánh"],
+  foodJa: ["リンゴ", "ご飯", "パン"]
+},
+{
+  s: "B",
+  type: "drink",
+  template: "Hôm nay tôi uống {{drink}}.",
+  jaTemplate: "今日は{{drinkJa}}を飲んだ。",
+  drink: ["nước", "trà", "cà phê"],
+  drinkJa: ["水", "お茶", "コーヒー"]
+},
+{
+  s: "A",
+  type: "feeling",
+  template: "Hôm nay tôi {{feeling}}.",
+  jaTemplate: "今日は{{feelingJa}}。",
+  feeling: ["vui", "mệt", "ổn"],
+  feelingJa: ["うれしい", "疲れた", "まあまあ"]
+}
+]
     L2: [
       { s:"A", vi:"Hôm nay tôi ăn táo ở nhà.",         ja:"今日は家でリンゴを食べた。" },
       { s:"B", vi:"Hôm nay tôi ăn cơm ở trường.",      ja:"今日は学校でご飯を食べた。" },
@@ -164,9 +178,48 @@
   }
 
   function getCurrentScript() {
-    return scripts[levelSel.value] || scripts.L1;
+  const base = scripts[levelSel.value] || scripts.L1;
+
+  if (envBias === "neutral") return base;
+
+  // 偏好出现 2 倍概率
+  const biased = [];
+  base.forEach(t => {
+    biased.push(t);
+    if (t.type === envBias) biased.push(t);
+  });
+
+  return biased;
+}
+function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function fillTemplate(t) {
+  let vi = t.template;
+  let ja = t.jaTemplate;
+
+  if (t.food) {
+    const f = pick(t.food);
+    const fj = pick(t.foodJa);
+    vi = vi.replace("{{food}}", f);
+    ja = ja.replace("{{foodJa}}", fj);
+  }
+  if (t.drink) {
+    const d = pick(t.drink);
+    const dj = pick(t.drinkJa);
+    vi = vi.replace("{{drink}}", d);
+    ja = ja.replace("{{drinkJa}}", dj);
+  }
+  if (t.feeling) {
+    const fe = pick(t.feeling);
+    const fej = pick(t.feelingJa);
+    vi = vi.replace("{{feeling}}", fe);
+    ja = ja.replace("{{feelingJa}}", fej);
   }
 
+  return { vi, ja };
+}
   function nextLine() {
     if (paused) return;
 
@@ -178,10 +231,6 @@
       chat.innerHTML = "";
       appendLine({speaker:"", vi:"（…）", ja:"（…）"});
     }
-
-    const line = script[index];
-    appendLine({speaker: line.s, vi: line.vi, ja: line.ja});
-    speak(line.vi);
 
     index++;
   }
@@ -245,26 +294,17 @@
   });
 
   // 用户插一句：不教学、不纠错，只接住一句
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && input.value.trim() !== "") {
-      const txt = input.value.trim();
-      appendLine({speaker:"あなた", vi: txt, ja:"", isUser:true});
-      input.value = "";
+ // —— 轻量判断用户在说什么（不需要准确）——
+const t = txt.toLowerCase();
 
-      const replies = [
-        {vi:"Ừ, vậy à.", ja:"うん、そうなんだ。"},
-        {vi:"À, thế à.", ja:"へえ、そうなんだ。"},
-        {vi:"Ừ, được.", ja:"うん、いいね。"},
-        {vi:"Nghe ổn đấy.", ja:"それ、いい感じ。"}
-      ];
-      const r = replies[Math.floor(Math.random()*replies.length)];
+if (t.includes("ăn") || t.includes("吃")) envBias = "food";
+else if (t.includes("uống") || t.includes("喝") || t.includes("nước") || t.includes("咖啡")) envBias = "drink";
+else if (t.includes("mệt") || t.includes("累") || t.includes("vui")) envBias = "feeling";
 
-      setTimeout(() => {
-        appendLine({speaker:"A", vi:r.vi, ja:r.ja});
-        speak(r.vi);
-      }, 850);
-    }
-  });
+// 一段时间后自然回到中性
+setTimeout(() => {
+  envBias = "neutral";
+}, 20000);
 
   // 初始提示（无声也可看）
   appendLine({speaker:"", vi:"Click “Start Audio” to begin.", ja:"まず Start Audio を押してね。"});
