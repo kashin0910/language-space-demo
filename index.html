@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Language Space Demo v1.0 (VI + JA + Audio)</title>
+
+  <style>
+    body{
+      font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+      background:#f6f6f4; padding:28px; max-width:760px; margin:auto; color:#222;
+    }
+    h2{font-weight:650; margin:0 0 8px;}
+    .subtitle{color:#777; font-size:14px; margin:0 0 16px; line-height:1.4;}
+    .topbar{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0 14px;}
+    button{
+      padding:10px 12px; border:1px solid #ddd; border-radius:12px; background:#fff;
+      cursor:pointer; font-size:14px;
+    }
+    button:disabled{opacity:.55; cursor:not-allowed;}
+    .pill{font-size:12px; color:#666; background:#fff; border:1px solid #eee; padding:6px 10px; border-radius:999px;}
+    .select{
+      padding:10px 12px; border:1px solid #ddd; border-radius:12px; background:#fff; font-size:14px;
+    }
+    .chat{
+      background:#fff; border-radius:16px; padding:18px; height:380px;
+      box-shadow:0 2px 12px rgba(0,0,0,.06); overflow-y:auto;
+    }
+    .line{margin:0 0 14px;}
+    .vi{font-size:18px; line-height:1.35;}
+    .ja{font-size:12px; color:#999; margin-top:4px;}
+    .user{color:#555; font-style:italic;}
+    .controlsRow{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:12px;}
+    input{
+      width:100%; padding:12px; margin-top:14px; font-size:16px;
+      border-radius:12px; border:1px solid #ddd; background:#fff;
+    }
+    .hint{color:#777; font-size:12px; margin-top:8px; line-height:1.4;}
+    .divider{height:1px; background:#eee; margin:14px 0;}
+  </style>
+</head>
+
+<body>
+
+  <h2>Just stay here.</h2>
+  <p class="subtitle">
+    You don’t have to understand. You don’t have to reply.<br/>
+    （理解しなくていい。返事しなくていい。）
+  </p>
+
+  <div class="topbar">
+    <button id="startAudio">Start Audio</button>
+    <button id="pauseResume" disabled>Pause</button>
+    <button id="toggleJa">Hide Japanese</button>
+
+    <span class="pill" id="status">Audio: off</span>
+
+    <label class="pill" style="display:flex; gap:8px; align-items:center;">
+      Speed
+      <select class="select" id="speed">
+        <option value="0.85">0.85</option>
+        <option value="0.9" selected>0.90</option>
+        <option value="0.95">0.95</option>
+        <option value="1.0">1.00</option>
+      </select>
+    </label>
+
+    <label class="pill" style="display:flex; gap:8px; align-items:center;">
+      Level
+      <select class="select" id="level">
+        <option value="L1" selected>L1 (very simple)</option>
+        <option value="L2">L2 (a bit longer)</option>
+        <option value="L3">L3 (more natural)</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="chat" id="chat"></div>
+
+  <div class="divider"></div>
+
+  <input id="input" placeholder="（插一句也可以。中文/日文/越南语都行）" />
+  <div class="hint">
+    声音需要先点一次 <b>Start Audio</b>（浏览器限制）。<br/>
+    体验指标：你不说话也愿意听下去吗？你插一句会紧张吗？
+  </div>
+
+<script>
+  const chat = document.getElementById("chat");
+  const input = document.getElementById("input");
+  const startAudioBtn = document.getElementById("startAudio");
+  const pauseResumeBtn = document.getElementById("pauseResume");
+  const toggleJaBtn = document.getElementById("toggleJa");
+  const statusPill = document.getElementById("status");
+  const speedSel = document.getElementById("speed");
+  const levelSel = document.getElementById("level");
+
+  let showJa = true;
+  let audioEnabled = false;
+  let paused = false;
+
+  // ====== “环境输入”的三档：只变结构/词汇，不变生活性 ======
+  const scripts = {
+    L1: [
+      { s:"A", vi:"Hôm nay tôi ăn táo.",        ja:"今日はリンゴを食べた。" },
+      { s:"B", vi:"Hôm nay tôi ăn cơm.",        ja:"今日はご飯を食べた。" },
+      { s:"A", vi:"Hôm nay tôi ăn bánh.",       ja:"今日はパン（ケーキ）を食べた。" },
+      { s:"B", vi:"Hôm nay tôi uống nước.",     ja:"今日は水を飲んだ。" },
+      { s:"A", vi:"Hôm nay tôi uống trà.",      ja:"今日はお茶を飲んだ。" },
+      { s:"B", vi:"Hôm nay tôi uống cà phê.",   ja:"今日はコーヒーを飲んだ。" },
+      { s:"A", vi:"Tôi thích táo.",             ja:"私はリンゴが好き。" },
+      { s:"B", vi:"Tôi thích trà.",             ja:"私はお茶が好き。" },
+      { s:"A", vi:"Hôm nay tôi vui.",           ja:"今日はうれしい。" },
+      { s:"B", vi:"Hôm nay tôi mệt.",           ja:"今日は疲れた。" },
+      { s:"A", vi:"Hôm nay tôi ổn.",            ja:"今日はまあまあ。" }
+    ],
+    L2: [
+      { s:"A", vi:"Hôm nay tôi ăn táo ở nhà.",         ja:"今日は家でリンゴを食べた。" },
+      { s:"B", vi:"Hôm nay tôi ăn cơm ở trường.",      ja:"今日は学校でご飯を食べた。" },
+      { s:"A", vi:"Hôm nay tôi uống trà vì lạnh.",     ja:"今日は寒かったからお茶を飲んだ。" },
+      { s:"B", vi:"Hôm nay tôi uống nước nhiều.",      ja:"今日は水をたくさん飲んだ。" },
+      { s:"A", vi:"Tôi thích táo, đơn giản thôi.",     ja:"リンゴが好き。単純にね。" },
+      { s:"B", vi:"Tôi thích cà phê, nhưng ít thôi.",  ja:"コーヒーは好き。でも少しだけ。" },
+      { s:"A", vi:"Hôm nay tôi vui một chút.",         ja:"今日はちょっと嬉しかった。" },
+      { s:"B", vi:"Hôm nay tôi mệt, nhưng ổn.",        ja:"今日は疲れたけど大丈夫。" }
+    ],
+    L3: [
+      { s:"A", vi:"Hôm nay về nhà muộn, nên tôi chỉ ăn cơm đơn giản thôi.",  ja:"今日は帰りが遅くて、簡単にご飯だけにした。" },
+      { s:"B", vi:"Ừ, trời lạnh nên một ly trà ấm là đủ rồi.",               ja:"うん、寒いから温かいお茶があれば十分。" },
+      { s:"A", vi:"Thật ra tôi hơi mệt, nhưng nghe nói chuyện thế này cũng đỡ.", ja:"正直ちょっと疲れてるけど、こうやって話すと少し楽。" },
+      { s:"B", vi:"Ừ… không có gì to tát, chỉ là cả ngày cứ bận bận thôi.",   ja:"うん…大したことじゃないけど、一日中なんか忙しかっただけ。" }
+    ]
+  };
+
+  // ====== 播放状态 ======
+  let index = 0;
+  let timer = null;
+  const intervalMs = 2400;
+
+  function appendLine({speaker, vi, ja, isUser=false}) {
+    const div = document.createElement("div");
+    div.className = "line" + (isUser ? " user" : "");
+    const jaHtml = showJa && ja ? `<div class="ja">${ja}</div>` : "";
+    div.innerHTML = `
+      <div class="vi"><strong>${speaker}：</strong>${vi}</div>
+      ${jaHtml}
+    `;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight; // 自动滚动
+  }
+
+  function speak(text) {
+    if (!audioEnabled) return;
+    if (!("speechSynthesis" in window)) return;
+
+    // 避免堆积
+    window.speechSynthesis.cancel();
+
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "vi-VN";
+    u.rate = parseFloat(speedSel.value || "0.9");
+    u.pitch = 1.0;
+    window.speechSynthesis.speak(u);
+  }
+
+  function getCurrentScript() {
+    return scripts[levelSel.value] || scripts.L1;
+  }
+
+  function nextLine() {
+    if (paused) return;
+
+    const script = getCurrentScript();
+
+    // 播完自动清空并循环
+    if (index >= script.length) {
+      index = 0;
+      chat.innerHTML = "";
+      appendLine({speaker:"", vi:"（…）", ja:"（…）"});
+    }
+
+    const line = script[index];
+    appendLine({speaker: line.s, vi: line.vi, ja: line.ja});
+    speak(line.vi);
+
+    index++;
+  }
+
+  function startPlayback() {
+    if (timer) return;
+    nextLine();
+    timer = setInterval(nextLine, intervalMs);
+  }
+
+  function stopPlayback() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
+  // ====== 音频解锁：必须由用户点击触发 ======
+  startAudioBtn.addEventListener("click", () => {
+    audioEnabled = true;
+    statusPill.textContent = "Audio: on";
+    startAudioBtn.disabled = true;
+    pauseResumeBtn.disabled = false;
+
+    // 解锁更稳：先说一句短的
+    try {
+      const test = new SpeechSynthesisUtterance("Xin chào.");
+      test.lang = "vi-VN";
+      test.rate = parseFloat(speedSel.value || "0.9");
+      window.speechSynthesis.speak(test);
+    } catch(e) {}
+
+    startPlayback();
+  });
+
+  pauseResumeBtn.addEventListener("click", () => {
+    paused = !paused;
+    pauseResumeBtn.textContent = paused ? "Resume" : "Pause";
+    if (paused) {
+      window.speechSynthesis.cancel();
+    }
+  });
+
+  toggleJaBtn.addEventListener("click", () => {
+    showJa = !showJa;
+    toggleJaBtn.textContent = showJa ? "Hide Japanese" : "Show Japanese";
+
+    // 重新渲染：清空并把“已播放到当前位置”的内容重画
+    const script = getCurrentScript();
+    const current = index;
+    const saved = [];
+    for (let i=0; i<Math.min(current, script.length); i++) saved.push(script[i]);
+
+    chat.innerHTML = "";
+    for (const l of saved) appendLine({speaker:l.s, vi:l.vi, ja:l.ja});
+  });
+
+  // 换 Level 时：从头开始（环境切换）
+  levelSel.addEventListener("change", () => {
+    index = 0;
+    chat.innerHTML = "";
+    appendLine({speaker:"", vi:"（level changed）", ja:"（レベルを切り替えました）"});
+  });
+
+  // 用户插一句：不教学、不纠错，只接住一句
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && input.value.trim() !== "") {
+      const txt = input.value.trim();
+      appendLine({speaker:"あなた", vi: txt, ja:"", isUser:true});
+      input.value = "";
+
+      const replies = [
+        {vi:"Ừ, vậy à.", ja:"うん、そうなんだ。"},
+        {vi:"À, thế à.", ja:"へえ、そうなんだ。"},
+        {vi:"Ừ, được.", ja:"うん、いいね。"},
+        {vi:"Nghe ổn đấy.", ja:"それ、いい感じ。"}
+      ];
+      const r = replies[Math.floor(Math.random()*replies.length)];
+
+      setTimeout(() => {
+        appendLine({speaker:"A", vi:r.vi, ja:r.ja});
+        speak(r.vi);
+      }, 850);
+    }
+  });
+
+  // 初始提示（无声也可看）
+  appendLine({speaker:"", vi:"Click “Start Audio” to begin.", ja:"まず Start Audio を押してね。"});
+</script>
+
+</body>
+</html>
